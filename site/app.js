@@ -3,6 +3,7 @@ import {productSuggestions} from './autocomplete.js';
 import {listTotals} from './totals.js';
 import {findOffer,historyPrice,marketName} from './prices.js';
 import {purchaseStats} from './stats.js';
+import {archivePurchase, purchaseGroups} from './purchases.js';
 import {suggestions,productKey,DAY} from './history.js';
 import {splitSpokenItems,speechSupported,createRecognition} from './voice.js?v=soma-1';
 import {categoryIcon} from './icons.js';
@@ -197,7 +198,20 @@ $('autocomplete-enabled').addEventListener('change',()=>{try{localStorage.setIte
 $('autocorrect').addEventListener('change',predict);
 $('name').addEventListener('input',predict);
 for(const button of document.querySelectorAll('[data-filter]'))button.onclick=()=>{filter=button.dataset.filter;document.querySelectorAll('[data-filter]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));render();};
-$('clear').onclick=()=>{const ids=Object.keys(items).filter(id=>items[id].done);if(ids.length&&confirm(`Remover ${ids.length} ${ids.length===1?'item comprado':'itens comprados'}?`))mutate(()=>erase(ids));};
+async function finishPurchase(){
+ const count=Object.values(items).filter(item=>item.done).length;
+ if(!count){message('Marque os itens comprados antes de encerrar a compra.');return;}
+ if(!confirm(`Encerrar compra com ${count} itens comprados? Eles ficam no histórico com seus preços e datas. Os itens que faltam comprar continuam na lista.`))return;
+ await mutate(async()=>{
+  const archive=archivePurchase(items,history);
+  if(cloud)await cloud.update(cloud.ref(cloud.db),archive.updates);
+  else{storeLocal(archive.items,archive.history);items=archive.items;history=archive.history;render();}
+  shoppingSession=null;try{localStorage.removeItem('market-session');}catch{}
+  filter='pending';document.querySelectorAll('[data-filter]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.filter===filter)));
+  render();renderShopping();location.hash='#lista';message('Compra encerrada e salva em O que rolou no mercado. Os itens pendentes continuam na lista.');
+ });
+}
+$('clear').onclick=finishPurchase;
 function openEdit(id){editId=id;const item=items[id];$('edit-name').value=item.name;$('edit-brand').value=item.brand||'';$('edit-size').value=item.size||'';$('edit-duration').value=item.duration||'';$('edit-quantity').value=item.quantity;$('edit-category').value=item.category;let editCorrection=$('autocorrect').checked;try{const saved=localStorage.getItem('market-edit-autocorrect');if(saved!==null)editCorrection=saved==='true';}catch{}$('edit-autocorrect').checked=editCorrection;updateEditCorrection();$('edit-dialog').showModal();}
 function updateEditCorrection(){const enabled=$('edit-autocorrect').checked;$('edit-name').spellcheck=enabled;$('edit-name').setAttribute('autocorrect',enabled?'on':'off');}
 $('edit-autocorrect').addEventListener('change',()=>{updateEditCorrection();try{localStorage.setItem('market-edit-autocorrect',String($('edit-autocorrect').checked));}catch{}});
@@ -217,6 +231,19 @@ $('logout').onclick=async()=>{try{await cloud.signOut(cloud.auth);}catch(error){
 $('stats-period').onchange=renderStats;
 function renderStats(){
  const stats=purchaseStats(history,$('stats-period').value);
+ const archiveList=$('purchase-history');archiveList.replaceChildren();
+ const activeIds=new Set(Object.entries(items).filter(([,item])=>item.done).map(([id])=>id));
+ for(const group of purchaseGroups(history,$('stats-period').value)){
+  const details=document.createElement('details');details.className='purchase-summary';
+  const summary=document.createElement('summary');
+  const ongoing=group.events.some(event=>activeIds.has(event.itemId));
+  summary.textContent=`${group.date} · ${marketName(group.market,group.other)} · ${group.events.length} itens · ${money(group.total)}${ongoing?' · em andamento':''}`;
+  const coverage=document.createElement('p');coverage.className='hint';coverage.textContent=`${group.priced} de ${group.events.length} itens com preço registrado.`;
+  const list=document.createElement('ul');
+  for(const event of group.events){const row=document.createElement('li');row.textContent=[event.name,event.brand,event.quantity,event.actualPaid?money(event.actualPaid):'Preço não informado'].filter(Boolean).join(' · ');list.append(row);}
+  details.append(summary,coverage,list);archiveList.append(details);
+ }
+
  $('stats-spend').textContent=`Total registrado: ${money(stats.spent)} · ${stats.priced} de ${stats.total} itens com preço.`;
  $('stats-total').textContent=stats.total;$('stats-unique').textContent=stats.unique;$('stats-days').textContent=stats.days;
  $('stats-products').replaceChildren();$('stats-categories').replaceChildren();
@@ -290,7 +317,7 @@ function renderShopping(){
 function marketOther(select,input,label){const other=$(select).value==='other';$(label).hidden=!other;$(input).required=other;}
 $('shopping-market').onchange=()=>{marketOther('shopping-market','shopping-other','shopping-other-label');if(['assai','prezunic'].includes($('shopping-market').value))$('shopping-start').requestSubmit();};
 $('shopping-start').onsubmit=event=>{event.preventDefault();const next={market:$('shopping-market').value,other:$('shopping-market').value==='other'?$('shopping-other').value.trim():'',startedAt:Date.now()};if(next.market==='other'&&!next.other)return;shoppingSession=next;try{localStorage.setItem('market-session',JSON.stringify(next));}catch{}renderShopping();render();};
-$('shopping-finish').onclick=()=>{shoppingSession=null;try{localStorage.removeItem('market-session');}catch{}renderShopping();location.hash='#lista';};
+$('shopping-finish').onclick=finishPurchase;
 function openPaid(id){
  if(!items[id])return;paidId=id;const item=items[id];
  $('paid-product').textContent=`${item.name}${item.quantity?' · '+item.quantity:''}`;
