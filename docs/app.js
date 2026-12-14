@@ -229,12 +229,16 @@ function errorText(error){
 $('login-form').onsubmit=async event=>{event.preventDefault();const button=$('login-form').querySelector('button');button.disabled=true;message();try{await cloud.signInWithEmailAndPassword(cloud.auth,$('email').value.trim(),$('password').value);$('password').value='';}catch(error){message(errorText(error));}finally{button.disabled=false;}};
 $('logout').onclick=async()=>{try{await cloud.signOut(cloud.auth);}catch(error){message(errorText(error));}};
 $('stats-period').onchange=renderStats;
+var statsSignature;
 function renderStats(){
+ const signature=JSON.stringify([history,historyReady,$('stats-period').value,Object.entries(items).filter(([,item])=>item.done).map(([id])=>id)]);
+ if(statsSignature===signature)return;statsSignature=signature;
  const stats=purchaseStats(history,$('stats-period').value);
- const archiveList=$('purchase-history');archiveList.replaceChildren();
+ const archiveList=$('purchase-history');
+ const opened=new Set([...archiveList.querySelectorAll('details[open]')].map(el=>el.dataset.purchase));archiveList.replaceChildren();
  const activeIds=new Set(Object.entries(items).filter(([,item])=>item.done).map(([id])=>id));
  for(const group of purchaseGroups(history,$('stats-period').value)){
-  const details=document.createElement('details');details.className='purchase-summary';
+  const details=document.createElement('details');details.className='purchase-summary';details.dataset.purchase=[group.date,group.market,group.other].join('|');details.open=opened.has(details.dataset.purchase);
   const summary=document.createElement('summary');
   const ongoing=group.events.some(event=>activeIds.has(event.itemId));
   summary.textContent=`${group.date} · ${marketName(group.market,group.other)} · ${group.events.length} itens · ${money(group.total)}${ongoing?' · em andamento':''}`;
