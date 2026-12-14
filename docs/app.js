@@ -2,7 +2,7 @@ import {createAmazonClient,amazonSearchUrl} from './amazon.js';
 import {productSuggestions} from './autocomplete.js';
 import {listTotals} from './totals.js';
 import {findOffer,historyPrice,marketName} from './prices.js';
-import {purchaseStats} from './stats.js';
+import {purchaseStats,monthlySpending} from './stats.js?v=monthly-1';
 import {archivePurchase, purchaseGroups} from './purchases.js';
 import {suggestions,productKey,DAY} from './history.js';
 import {splitSpokenItems,speechSupported,createRecognition} from './voice.js?v=soma-1';
@@ -234,6 +234,22 @@ function renderStats(){
  const signature=JSON.stringify([history,historyReady,$('stats-period').value,Object.entries(items).filter(([,item])=>item.done).map(([id])=>id)]);
  if(statsSignature===signature)return;statsSignature=signature;
  const stats=purchaseStats(history,$('stats-period').value);
+ const months=monthlySpending(history),monthlyBody=$('monthly-body');monthlyBody.replaceChildren();
+ $('monthly-empty').hidden=months.length>0;
+ const max=Math.max(1,...months.map(month=>month.total));
+ for(const month of months){
+  const row=document.createElement('tr');
+  const label=new Intl.DateTimeFormat('pt-BR',{month:'long',year:'numeric',timeZone:'America/Sao_Paulo'}).format(new Date(month.key+'-15T12:00:00Z'));
+  const name=document.createElement('th');name.scope='row';name.textContent=label+(month.current?' · em andamento':'');
+  const spent=document.createElement('td');
+  const value=document.createElement('strong');value.textContent=month.priced?money(month.total):'Sem valor registrado';
+  const bar=document.createElement('span');bar.className='monthly-bar';bar.style.width=`${month.total/max*100}%`;bar.setAttribute('aria-hidden','true');spent.append(value,bar);
+  const coverage=document.createElement('td');coverage.textContent=month.count?`${month.priced} de ${month.count} itens com preço${month.partial?' · parcial':''}`:'Sem compras registradas';
+  const comparison=document.createElement('td');
+  comparison.textContent=month.delta===null?'Sem base de comparação':month.delta===0?'Mesmo valor':`${month.delta>0?'+':'−'}${money(Math.abs(month.delta))} (${month.percent>0?'+':''}${month.percent.toLocaleString('pt-BR',{maximumFractionDigits:1})}%)`;
+  if(month.delta!==null&&month.comparisonPartial)comparison.textContent+=' · parcial';
+  row.append(name,spent,coverage,comparison);monthlyBody.append(row);
+ }
  const archiveList=$('purchase-history');
  const opened=new Set([...archiveList.querySelectorAll('details[open]')].map(el=>el.dataset.purchase));archiveList.replaceChildren();
  const activeIds=new Set(Object.entries(items).filter(([,item])=>item.done).map(([id])=>id));
